@@ -181,6 +181,31 @@ describe("getBalance", () => {
     });
   });
 
+  it("still answers when a pot is held in another currency", async () => {
+    const source = fakeSource({
+      connections: [connection("conn-1")],
+      accounts: {
+        "conn-1": [
+          account("bank", {
+            amountCents: 10_000,
+            reserved: {
+              status: "reported",
+              pots: [
+                { id: "pot-1", name: null, amountCents: 7_000, currency: "BRL", remuneration: null },
+                { id: "pot-1", name: null, amountCents: 2_500, currency: "USD", remuneration: null },
+              ],
+            },
+          }),
+        ],
+      },
+    });
+
+    const result = await handleGetBalance(deps(source, log));
+
+    assert.equal(result.isError, undefined);
+    assert.equal(payload(result).reserved, "70.00");
+  });
+
   it("omits reserved when no account lists a pot", async () => {
     const source = fakeSource({
       connections: [connection("conn-1")],

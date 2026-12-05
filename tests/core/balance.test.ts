@@ -121,13 +121,22 @@ describe("summarize", () => {
     assert.deepEqual(result.currencies, ["BRL", "USD"]);
   });
 
-  it("refuses to total a pot held in another currency", () => {
+  it("leaves a pot in another currency out of reserved instead of failing", () => {
+    const result = summarize([
+      account("a", { type: "BANK", amountCents: 10_000, reserved: pots([2_500, "USD"], [7_000]) }),
+    ]);
+
+    assert.equal(result.ok, true);
+    assert.equal(result.summary.reservedCents, 7_000);
+  });
+
+  it("omits reserved when every pot is in another currency", () => {
     const result = summarize([
       account("a", { type: "BANK", amountCents: 10_000, reserved: pots([2_500, "USD"]) }),
     ]);
 
-    assert.equal(result.ok, false);
-    assert.deepEqual(result.currencies, ["BRL", "USD"]);
+    assert.equal(result.ok, true);
+    assert.ok(!("reservedCents" in result.summary));
   });
 
   it("refuses an empty account list rather than inventing a currency", () => {

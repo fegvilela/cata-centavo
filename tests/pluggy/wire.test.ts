@@ -31,27 +31,35 @@ function bankAccountWithPot(pot: Record<string, unknown>): unknown {
   };
 }
 
-const RESERVED_POT_CASES: readonly { readonly name: string; readonly pot: Record<string, unknown>; readonly accepted: boolean }[] = [
+const VALID_POT = {
+  identification: "pot-1",
+  availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: 1.2 } }],
+};
+
+test("the account schema keeps a well-formed pot list", () => {
+  const parsed = ACCOUNT.parse(bankAccountWithPot(VALID_POT));
+  assert.equal(parsed.bankData?.reservedBalances?.length, 1);
+});
+
+const MALFORMED_POTS: readonly { readonly name: string; readonly pot: Record<string, unknown> }[] = [
+  { name: "a pot without an identification", pot: { name: "Travel", availableAmounts: [] } },
+  { name: "a pot with a null identification", pot: { identification: null, availableAmounts: [] } },
+  { name: "a pot without availableAmounts", pot: { identification: "pot-1" } },
+  { name: "a null amount", pot: { identification: "pot-1", availableAmounts: [{ amount: null, currencyCode: "BRL" }] } },
   {
-    name: "accepts a pot with a remunerated amount",
-    pot: { identification: "pot-1", availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: 1.2 } }] },
-    accepted: true,
-  },
-  {
-    name: "refuses a pot without an identification",
-    pot: { name: "Travel", availableAmounts: [] },
-    accepted: false,
-  },
-  {
-    name: "refuses a negative indexer percentage",
+    name: "a negative indexer percentage",
     pot: { identification: "pot-1", availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: -1 } }] },
-    accepted: false,
   },
 ];
 
-for (const { name, pot, accepted } of RESERVED_POT_CASES) {
-  test(`the account schema ${name}`, () => {
-    assert.equal(ACCOUNT.safeParse(bankAccountWithPot(pot)).success, accepted);
+for (const { name, pot } of MALFORMED_POTS) {
+  test(`the account schema survives ${name}, dropping only the pot list`, () => {
+    const parsed = ACCOUNT.safeParse(bankAccountWithPot(pot));
+
+    assert.equal(parsed.success, true);
+    assert.equal(parsed.data?.balance, 10);
+    assert.equal(parsed.data?.bankData?.hasReservedBalance, true);
+    assert.equal(parsed.data?.bankData?.reservedBalances, null);
   });
 }
 

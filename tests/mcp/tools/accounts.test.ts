@@ -300,6 +300,7 @@ describe("MCP account tools", () => {
     }
     assert.match(descriptions.get("getAccounts") ?? "", /getInvestments/);
     assert.match(descriptions.get("getBalance") ?? "", /never included in `cash`/);
+    assert.match(descriptions.get("getBalance") ?? "", /other currencies/);
   });
 
   it("errors when every configured connection is unavailable and no accounts came back", async () => {

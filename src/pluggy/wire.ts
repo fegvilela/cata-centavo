@@ -114,7 +114,10 @@ export const ACCOUNT = z.object({
             ),
           }),
         )
-        .nullish(),
+        .nullish()
+        // Undocumented by Pluggy (docs/research/2026-12-05-reserved-balances-probe.md):
+        // a malformed list must not fail the account and take `cash` down with it.
+        .catch(null),
     })
     .nullish(),
   creditData: z

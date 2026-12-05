@@ -94,8 +94,9 @@ function toReserved(account: WireAccount): ReservedBalances | null {
 }
 
 /**
- * A listed pot is evidence enough, whatever the flag says. A flag with nothing
- * listed means the institution withholds the pots, which is not zero.
+ * A pot with an amount is evidence enough, whatever the flag says. A flag, or
+ * a pot listed without any amount, means the institution withholds the money,
+ * which is not zero.
  */
 function toReservedBalances(bankData: WireAccount["bankData"]): ReservedBalances | null {
   if (!bankData) {
@@ -103,11 +104,12 @@ function toReservedBalances(bankData: WireAccount["bankData"]): ReservedBalances
   }
 
   const listed = bankData.reservedBalances ?? [];
-  if (listed.length > 0) {
-    return { status: "reported", pots: listed.flatMap(toReservedPots) };
+  const pots = listed.flatMap(toReservedPots);
+  if (pots.length > 0) {
+    return { status: "reported", pots };
   }
 
-  if (bankData.hasReservedBalance === true) {
+  if (bankData.hasReservedBalance === true || listed.length > 0) {
     return { status: "unreported" };
   }
   return null;

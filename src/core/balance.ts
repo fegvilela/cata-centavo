@@ -1,11 +1,15 @@
-import type { Account, ReservedPot } from "./account.ts";
+import type { Account } from "./account.ts";
 
 export type Summary = {
   readonly cashCents: number;
   readonly creditUsedCents: number;
   readonly investedCents?: number;
   readonly loanCents?: number;
-  /** Savings pots inside bank accounts, outside `cashCents`. Present once any pot is listed. */
+  /**
+   * Savings pots inside bank accounts, outside `cashCents`. Present once a pot in
+   * the account's own currency is listed; pots in other currencies are left out
+   * (docs/backlog/05-reserved-balances-in-other-currencies.md).
+   */
   readonly reservedCents?: number;
   readonly currency: string;
   readonly accountsCounted: number;
@@ -26,16 +30,8 @@ type Totals = {
   hasReserved: boolean;
 };
 
-function reportedPots(account: Account): readonly ReservedPot[] {
-  if (account.reserved?.status === "reported") {
-    return account.reserved.pots;
-  }
-  return [];
-}
-
 function currenciesIn(accounts: readonly Account[]): readonly string[] {
-  const potCurrencies = accounts.flatMap(reportedPots).map((pot) => pot.currency);
-  return [...new Set([...accounts.map((account) => account.currency), ...potCurrencies])].sort();
+  return [...new Set(accounts.map((account) => account.currency))].sort();
 }
 
 function sumBalances(accounts: readonly Account[]): Totals {
@@ -78,9 +74,11 @@ function addReserved(totals: Totals, account: Account): void {
     return;
   }
 
-  totals.hasReserved = true;
   for (const pot of account.reserved.pots) {
-    totals.reservedCents += pot.amountCents;
+    if (pot.currency === account.currency) {
+      totals.reservedCents += pot.amountCents;
+      totals.hasReserved = true;
+    }
   }
 }
 

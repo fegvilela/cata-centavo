@@ -10,6 +10,7 @@ import { ResponseShapeError } from "../../src/pluggy/errors.ts";
 import { toAccount, toBill, toCents, toConnection, toInvestment, toTransaction } from "../../src/pluggy/mapper.ts";
 import { toPercent } from "../../src/pluggy/money.ts";
 import {
+  ACCOUNT,
   ACCOUNT_PAGE,
   BILL,
   ITEM,
@@ -337,6 +338,33 @@ describe("toAccount reserved balances", () => {
 
   it("reports withheld pots as unreported, never as zero", () => {
     assert.deepEqual(toAccount(unreportedWire, conn).reserved, { status: "unreported" });
+  });
+
+  const amountless: readonly { readonly name: string; readonly hasReservedBalance: boolean | null }[] = [
+    { name: "flagged", hasReservedBalance: true },
+    { name: "unflagged", hasReservedBalance: null },
+  ];
+
+  for (const { name, hasReservedBalance } of amountless) {
+    it(`reads ${name} pots listed without amounts as unreported, never as zero`, () => {
+      const wire = {
+        ...reportedWire,
+        bankData: { hasReservedBalance, reservedBalances: [{ identification: "pot-1", availableAmounts: [] }] },
+      };
+
+      assert.deepEqual(toAccount(wire, conn).reserved, { status: "unreported" });
+    });
+  }
+
+  it("reads an unparseable pot list on a flagged account as unreported", () => {
+    const wire = ACCOUNT.parse({
+      ...reportedWire,
+      bankData: { hasReservedBalance: true, reservedBalances: [{ identification: null, availableAmounts: [] }] },
+    });
+
+    const mapped = toAccount(wire, conn);
+    assert.deepEqual(mapped.reserved, { status: "unreported" });
+    assert.equal(mapped.amountCents, 80000);
   });
 
   it("has no reserved state without bank data", () => {

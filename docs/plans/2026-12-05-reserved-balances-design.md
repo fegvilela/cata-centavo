@@ -67,18 +67,20 @@ bankData: z.object({
 }).nullish(),
 ```
 
-`mapper.ts` maps it with `toCents`, as every other amount. The three wire states map as follows:
+`mapper.ts` maps it with `toCents`, as every other amount. The wire states map as follows:
 
 | `hasReservedBalance` | `reservedBalances` | `Account.reserved` |
 |---|---|---|
-| `true` | non-empty | `{ status: "reported", pots }` |
-| `true` | empty or missing | `{ status: "unreported" }` |
-| `false` / `null` | non-empty | `{ status: "reported", pots }`; the list is the evidence |
-| `false` / `null` | empty or missing | `null` |
+| any | at least one pot with an amount | `{ status: "reported", pots }`; the list is the evidence |
+| `true` | empty, missing, or unparseable | `{ status: "unreported" }` |
+| any | pots listed, none with an amount | `{ status: "unreported" }`; pots exist, amounts withheld |
+| `false` / `null` | empty, missing, or unparseable | `null` |
+
+The pot list is not documented by Pluggy, so `wire.ts` parses it with `.catch(null)`. A malformed list degrades to the rows above instead of failing the whole account, which would mark the connection unavailable and take `cash` down with it.
 
 ## Aggregation
 
-`Summary` in `src/core/balance.ts` gains `reservedCents?: number`, present only when at least one `BANK` account has reported pots, mirroring `investedCents`. Its currency joins the single-currency check, so a non-BRL pot fails consolidation the same way a non-BRL account does. Accounts in the `unreported` state contribute nothing and are not listed (decision 4).
+`Summary` in `src/core/balance.ts` gains `reservedCents?: number`, present only when at least one `BANK` account reports a pot in its own currency, mirroring `investedCents`. Pots in another currency are left out of the total and do not join the single-currency check, so one foreign pot cannot make `getBalance` fail; `getAccounts` still lists them. That gap and its alternatives are recorded in [`05-reserved-balances-in-other-currencies.md`](../backlog/05-reserved-balances-in-other-currencies.md). Accounts in the `unreported` state contribute nothing and are not listed (decision 4).
 
 ## Tool output
 
