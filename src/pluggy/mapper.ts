@@ -1,9 +1,16 @@
-import { ACCOUNT_TYPES, type Account, type CreditDetails } from "../core/account.ts";
+import {
+  ACCOUNT_TYPES,
+  type Account,
+  type CreditDetails,
+  type Remuneration,
+  type ReservedBalances,
+  type ReservedPot,
+} from "../core/account.ts";
 import type { Bill } from "../core/bill.ts";
 import type { Connection, Consent } from "../core/contracts.ts";
 import type { InvestmentPosition } from "../core/investment.ts";
 import { ResponseShapeError } from "./errors.ts";
-import { toCents } from "./money.ts";
+import { toCents, toPercent } from "./money.ts";
 import type { WireAccount, WireBill, WireConsent, WireInvestment, WireItem } from "./wire.ts";
 
 export { toCents } from "./money.ts";
@@ -72,7 +79,62 @@ export function toAccount(account: WireAccount, connection: Connection): Account
     currency: account.currencyCode,
     lastUpdatedAt: connection.lastUpdatedAt,
     credit,
+    reserved: toReserved(account),
   };
+}
+
+type WireReservedPot = NonNullable<NonNullable<NonNullable<WireAccount["bankData"]>["reservedBalances"]>[number]>;
+type WireRemuneration = WireReservedPot["availableAmounts"][number]["remuneration"];
+
+function toReserved(account: WireAccount): ReservedBalances | null {
+  if (account.type !== ACCOUNT_TYPES.bank) {
+    return null;
+  }
+  return toReservedBalances(account.bankData);
+}
+
+/**
+ * A pot with an amount is evidence enough, whatever the flag says. A flag, or
+ * a pot listed without any amount, means the institution withholds the money,
+ * which is not zero.
+ */
+function toReservedBalances(bankData: WireAccount["bankData"]): ReservedBalances | null {
+  if (!bankData) {
+    return null;
+  }
+
+  const listed = bankData.reservedBalances ?? [];
+  const pots = listed.flatMap(toReservedPots);
+  if (pots.length > 0) {
+    return { status: "reported", pots };
+  }
+
+  if (bankData.hasReservedBalance === true || listed.length > 0) {
+    return { status: "unreported" };
+  }
+  return null;
+}
+
+function toReservedPots(pot: WireReservedPot): readonly ReservedPot[] {
+  return pot.availableAmounts.map((available) => ({
+    id: pot.identification,
+    name: pot.name ?? null,
+    amountCents: toCents(available.amount),
+    currency: available.currencyCode,
+    remuneration: toRemuneration(available.remuneration),
+  }));
+}
+
+function toRemuneration(remuneration: WireRemuneration): Remuneration | null {
+  if (!remuneration) {
+    return null;
+  }
+
+  const { indexer, postFixedIndexerPercentage: fraction } = remuneration;
+  if (!indexer || fraction === null || fraction === undefined) {
+    return null;
+  }
+  return { indexer, percentOfIndexer: toPercent(fraction) };
 }
 
 export function toInvestment(investment: WireInvestment, connection: Connection): InvestmentPosition | null {

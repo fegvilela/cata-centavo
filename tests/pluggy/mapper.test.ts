@@ -8,7 +8,9 @@ import type { Transaction } from "../../src/core/transaction.ts";
 import { connection } from "../fakes/fake-bank.ts";
 import { ResponseShapeError } from "../../src/pluggy/errors.ts";
 import { toAccount, toBill, toCents, toConnection, toInvestment, toTransaction } from "../../src/pluggy/mapper.ts";
+import { toPercent } from "../../src/pluggy/money.ts";
 import {
+  ACCOUNT,
   ACCOUNT_PAGE,
   BILL,
   ITEM,
@@ -93,6 +95,7 @@ describe("toAccount", () => {
       currency: "BRL",
       lastUpdatedAt: new Date("2026-07-25T09:00:00.000Z"),
       credit: null,
+      reserved: null,
     });
   });
 
@@ -114,6 +117,7 @@ describe("toAccount", () => {
         balanceDueDate: new Date("2026-08-15"),
         brand: "MASTERCARD",
       },
+      reserved: null,
     });
   });
 
@@ -257,6 +261,208 @@ describe("toAccount", () => {
   });
 });
 
+function accountFixtures(name: string): readonly WireAccount[] {
+  const raw: unknown = JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), "utf8"));
+  return ACCOUNT_PAGE.parse(raw).results;
+}
+
+describe("toPercent", () => {
+  for (const value of [Number.POSITIVE_INFINITY, Number.NaN]) {
+    it(`refuses a non-finite rate: ${value}`, () => {
+      assert.throws(() => toPercent(value), { name: "RangeError", message: "Rate must be finite" });
+    });
+  }
+});
+
+describe("toAccount reserved balances", () => {
+  const conn = connection("conn-1");
+  const [reportedWire, unreportedWire] = accountFixtures("accounts-bank-reserved");
+  assert.ok(reportedWire && unreportedWire, "accounts-bank-reserved fixture needs two accounts");
+  const potsWire = reportedWire.bankData?.reservedBalances;
+  assert.ok(potsWire);
+
+  it("maps every reported pot, keeping unnamed and empty ones", () => {
+    assert.deepEqual(toAccount(reportedWire, conn).reserved, {
+      status: "reported",
+      pots: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          name: "Travel",
+          amountCents: 125050,
+          currency: "BRL",
+          remuneration: { indexer: "CDI", percentOfIndexer: "120" },
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          name: null,
+          amountCents: 400000,
+          currency: "BRL",
+          remuneration: { indexer: "CDI", percentOfIndexer: "119.9983" },
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000003",
+          name: "Car",
+          amountCents: 0,
+          currency: "BRL",
+          remuneration: null,
+        },
+      ],
+    });
+  });
+
+  it("keeps reserved money out of the account's balance", () => {
+    assert.equal(toAccount(reportedWire, conn).amountCents, 80000);
+  });
+
+  const states: readonly {
+    readonly name: string;
+    readonly hasReservedBalance: boolean | null | undefined;
+    readonly reservedBalances: typeof potsWire | null | undefined;
+    readonly status: "reported" | "unreported" | null;
+  }[] = [
+    { name: "flagged with pots", hasReservedBalance: true, reservedBalances: potsWire, status: "reported" },
+    { name: "flagged with an empty list", hasReservedBalance: true, reservedBalances: [], status: "unreported" },
+    { name: "flagged with no list", hasReservedBalance: true, reservedBalances: null, status: "unreported" },
+    { name: "unflagged but listing pots", hasReservedBalance: null, reservedBalances: potsWire, status: "reported" },
+    { name: "not flagged", hasReservedBalance: false, reservedBalances: null, status: null },
+    { name: "flag unknown", hasReservedBalance: null, reservedBalances: null, status: null },
+    { name: "flag absent", hasReservedBalance: undefined, reservedBalances: undefined, status: null },
+  ];
+
+  for (const { name, hasReservedBalance, reservedBalances, status } of states) {
+    it(`reads the reserved state when ${name}`, () => {
+      const wire = { ...reportedWire, bankData: { hasReservedBalance, reservedBalances } };
+      assert.equal(toAccount(wire, conn).reserved?.status ?? null, status);
+    });
+  }
+
+  it("reports withheld pots as unreported, never as zero", () => {
+    assert.deepEqual(toAccount(unreportedWire, conn).reserved, { status: "unreported" });
+  });
+
+  const amountless: readonly { readonly name: string; readonly hasReservedBalance: boolean | null }[] = [
+    { name: "flagged", hasReservedBalance: true },
+    { name: "unflagged", hasReservedBalance: null },
+  ];
+
+  for (const { name, hasReservedBalance } of amountless) {
+    it(`reads ${name} pots listed without amounts as unreported, never as zero`, () => {
+      const wire = {
+        ...reportedWire,
+        bankData: { hasReservedBalance, reservedBalances: [{ identification: "pot-1", availableAmounts: [] }] },
+      };
+
+      assert.deepEqual(toAccount(wire, conn).reserved, { status: "unreported" });
+    });
+  }
+
+  it("reads an unparseable pot list on a flagged account as unreported", () => {
+    const wire = ACCOUNT.parse({
+      ...reportedWire,
+      bankData: { hasReservedBalance: true, reservedBalances: [{ identification: null, availableAmounts: [] }] },
+    });
+
+    const mapped = toAccount(wire, conn);
+    assert.deepEqual(mapped.reserved, { status: "unreported" });
+    assert.equal(mapped.amountCents, 80000);
+  });
+
+  it("has no reserved state without bank data", () => {
+    assert.equal(toAccount({ ...reportedWire, bankData: null }, conn).reserved, null);
+  });
+
+  it("ignores reserved data on a credit card", () => {
+    const creditWire = accountFixture("accounts-credit");
+    assert.equal(toAccount({ ...creditWire, bankData: reportedWire.bankData }, conn).reserved, null);
+  });
+
+  it("splits a pot held in two currencies into one entry per currency", () => {
+    const wire = {
+      ...reportedWire,
+      bankData: {
+        hasReservedBalance: true,
+        reservedBalances: [{
+          identification: "pot-1",
+          availableAmounts: [
+            { amount: 10, currencyCode: "BRL", remuneration: null },
+            { amount: 2.5, currencyCode: "USD", remuneration: null },
+          ],
+        }],
+      },
+    };
+
+    assert.deepEqual(toAccount(wire, conn).reserved, {
+      status: "reported",
+      pots: [
+        { id: "pot-1", name: null, amountCents: 1000, currency: "BRL", remuneration: null },
+        { id: "pot-1", name: null, amountCents: 250, currency: "USD", remuneration: null },
+      ],
+    });
+  });
+
+  const rates: readonly { readonly fraction: number; readonly percent: string }[] = [
+    { fraction: 1.2, percent: "120" },
+    { fraction: 1.199983, percent: "119.9983" },
+    { fraction: 1.399982, percent: "139.9982" },
+    { fraction: 1, percent: "100" },
+    { fraction: 0.95, percent: "95" },
+    { fraction: 1.005, percent: "100.5" },
+    { fraction: 0.001, percent: "0.1" },
+    { fraction: 1.20034, percent: "120.034" },
+    { fraction: 1.5e-7, percent: "0.000015" },
+    { fraction: 0, percent: "0" },
+  ];
+
+  for (const { fraction, percent } of rates) {
+    it(`states a ${fraction} indexer fraction as ${percent} percent`, () => {
+      const wire = {
+        ...reportedWire,
+        bankData: {
+          hasReservedBalance: true,
+          reservedBalances: [{
+            identification: "pot-1",
+            availableAmounts: [{
+              amount: 1,
+              currencyCode: "BRL",
+              remuneration: { indexer: "CDI", postFixedIndexerPercentage: fraction },
+            }],
+          }],
+        },
+      };
+
+      const reserved = toAccount(wire, conn).reserved;
+      assert.equal(reserved?.status, "reported");
+      assert.deepEqual(reserved.pots[0]?.remuneration, { indexer: "CDI", percentOfIndexer: percent });
+    });
+  }
+
+  const partialRemunerations = [
+    { name: "no indexer", remuneration: { indexer: null, postFixedIndexerPercentage: 1.2 } },
+    { name: "no percentage", remuneration: { indexer: "CDI", postFixedIndexerPercentage: null } },
+    { name: "an absent percentage", remuneration: { indexer: "CDI" } },
+    { name: "an empty block", remuneration: {} },
+  ];
+
+  for (const { name, remuneration } of partialRemunerations) {
+    it(`leaves remuneration null with ${name}`, () => {
+      const wire = {
+        ...reportedWire,
+        bankData: {
+          hasReservedBalance: true,
+          reservedBalances: [{
+            identification: "pot-1",
+            availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration }],
+          }],
+        },
+      };
+
+      const reserved = toAccount(wire, conn).reserved;
+      assert.equal(reserved?.status, "reported");
+      assert.equal(reserved.pots[0]?.remuneration, null);
+    });
+  }
+});
+
 describe("toInvestment", () => {
   const conn = connection("conn-1");
   const ordinary: WireInvestment = {
@@ -355,6 +561,7 @@ const BANK_ACCOUNT: Account = {
   currency: "BRL",
   lastUpdatedAt: new Date("2026-07-26T12:00:00.000Z"),
   credit: null,
+  reserved: null,
 };
 
 const CARD_ACCOUNT: Account = { ...BANK_ACCOUNT, id: "acc-card", name: "Card", type: "CREDIT", subtype: "CREDIT_CARD" };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
+import { ACCOUNT, CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
 
 function consentFixture(): unknown {
   return JSON.parse(readFileSync(new URL("../fixtures/consent.json", import.meta.url), "utf8"));
@@ -17,6 +17,50 @@ function investmentBody(id: string, overrides: Record<string, unknown> = {}): un
     type: "CDB",
     ...overrides,
   };
+}
+
+function bankAccountWithPot(pot: Record<string, unknown>): unknown {
+  return {
+    id: "account-1",
+    itemId: "connection-1",
+    type: "BANK",
+    name: "Checking",
+    balance: 10,
+    currencyCode: "BRL",
+    bankData: { hasReservedBalance: true, reservedBalances: [pot] },
+  };
+}
+
+const VALID_POT = {
+  identification: "pot-1",
+  availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: 1.2 } }],
+};
+
+test("the account schema keeps a well-formed pot list", () => {
+  const parsed = ACCOUNT.parse(bankAccountWithPot(VALID_POT));
+  assert.equal(parsed.bankData?.reservedBalances?.length, 1);
+});
+
+const MALFORMED_POTS: readonly { readonly name: string; readonly pot: Record<string, unknown> }[] = [
+  { name: "a pot without an identification", pot: { name: "Travel", availableAmounts: [] } },
+  { name: "a pot with a null identification", pot: { identification: null, availableAmounts: [] } },
+  { name: "a pot without availableAmounts", pot: { identification: "pot-1" } },
+  { name: "a null amount", pot: { identification: "pot-1", availableAmounts: [{ amount: null, currencyCode: "BRL" }] } },
+  {
+    name: "a negative indexer percentage",
+    pot: { identification: "pot-1", availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: -1 } }] },
+  },
+];
+
+for (const { name, pot } of MALFORMED_POTS) {
+  test(`the account schema survives ${name}, dropping only the pot list`, () => {
+    const parsed = ACCOUNT.safeParse(bankAccountWithPot(pot));
+
+    assert.equal(parsed.success, true);
+    assert.equal(parsed.data?.balance, 10);
+    assert.equal(parsed.data?.bankData?.hasReservedBalance, true);
+    assert.equal(parsed.data?.bankData?.reservedBalances, null);
+  });
 }
 
 test("the category page refuses to be one of several", () => {

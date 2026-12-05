@@ -159,6 +159,7 @@ export function account(id: string, overrides: Partial<Account> = {}): Account {
     currency: "BRL",
     lastUpdatedAt: new Date("2026-07-25T09:00:00.000Z"),
     credit: null,
+    reserved: null,
     ...overrides,
   };
 }

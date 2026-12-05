@@ -5,6 +5,12 @@ export type Summary = {
   readonly creditUsedCents: number;
   readonly investedCents?: number;
   readonly loanCents?: number;
+  /**
+   * Savings pots inside bank accounts, outside `cashCents`. Present once a pot in
+   * the account's own currency is listed; pots in other currencies are left out
+   * (docs/backlog/05-reserved-balances-in-other-currencies.md).
+   */
+  readonly reservedCents?: number;
   readonly currency: string;
   readonly accountsCounted: number;
 };
@@ -18,8 +24,10 @@ type Totals = {
   creditUsedCents: number;
   investedCents: number;
   loanCents: number;
+  reservedCents: number;
   hasInvestments: boolean;
   hasLoans: boolean;
+  hasReserved: boolean;
 };
 
 function currenciesIn(accounts: readonly Account[]): readonly string[] {
@@ -32,14 +40,17 @@ function sumBalances(accounts: readonly Account[]): Totals {
     creditUsedCents: 0,
     investedCents: 0,
     loanCents: 0,
+    reservedCents: 0,
     hasInvestments: false,
     hasLoans: false,
+    hasReserved: false,
   };
 
   for (const account of accounts) {
     switch (account.type) {
       case "BANK":
         totals.cashCents += account.amountCents;
+        addReserved(totals, account);
         break;
       case "CREDIT":
         totals.creditUsedCents += account.amountCents;
@@ -58,6 +69,19 @@ function sumBalances(accounts: readonly Account[]): Totals {
   return totals;
 }
 
+function addReserved(totals: Totals, account: Account): void {
+  if (account.reserved?.status !== "reported") {
+    return;
+  }
+
+  for (const pot of account.reserved.pots) {
+    if (pot.currency === account.currency) {
+      totals.reservedCents += pot.amountCents;
+      totals.hasReserved = true;
+    }
+  }
+}
+
 function createSummary(currency: string, accountsCounted: number, totals: Totals): Summary {
   let investedFields: Pick<Summary, "investedCents"> | Record<string, never>;
   if (totals.hasInvestments) {
@@ -73,6 +97,13 @@ function createSummary(currency: string, accountsCounted: number, totals: Totals
     loanFields = {};
   }
 
+  let reservedFields: Pick<Summary, "reservedCents"> | Record<string, never>;
+  if (totals.hasReserved) {
+    reservedFields = { reservedCents: totals.reservedCents };
+  } else {
+    reservedFields = {};
+  }
+
   return {
     cashCents: totals.cashCents,
     creditUsedCents: totals.creditUsedCents,
@@ -80,6 +111,7 @@ function createSummary(currency: string, accountsCounted: number, totals: Totals
     accountsCounted,
     ...investedFields,
     ...loanFields,
+    ...reservedFields,
   };
 }
 
