@@ -1,0 +1,104 @@
+{
+  "total": 2,
+  "totalPages": 1,
+  "page": 1,
+  "results": [
+    {
+      "id": "account-bank-reserved-fixture",
+      "itemId": "connection-fixture",
+      "type": "BANK",
+      "subtype": "CHECKING_ACCOUNT",
+      "name": "Synthetic Prepaid Account",
+      "marketingName": null,
+      "balance": 800,
+      "currencyCode": "BRL",
+      "bankData": {
+        "transferNumber": "000/0000/00000000-0",
+        "closingBalance": 800,
+        "automaticallyInvestedBalance": 800,
+        "overdraftContractedLimit": null,
+        "overdraftUsedLimit": null,
+        "unarrangedOverdraftAmount": null,
+        "hasReservedBalance": true,
+        "reservedBalances": [
+          {
+            "name": "Travel",
+            "identification": "00000000-0000-4000-8000-000000000001",
+            "availableAmounts": [
+              {
+                "amount": 1250.5,
+                "currencyCode": "BRL",
+                "remuneration": {
+                  "indexer": "CDI",
+                  "rateType": "EXPONENCIAL",
+                  "calculation": "DIAS_UTEIS",
+                  "ratePeriodicity": "ANUAL",
+                  "postFixedIndexerPercentage": 1.2
+                }
+              }
+            ]
+          },
+          {
+            "identification": "00000000-0000-4000-8000-000000000002",
+            "availableAmounts": [
+              {
+                "amount": 4000,
+                "currencyCode": "BRL",
+                "remuneration": {
+                  "indexer": "CDI",
+                  "rateType": "EXPONENCIAL",
+                  "calculation": "DIAS_UTEIS",
+                  "ratePeriodicity": "ANUAL",
+                  "postFixedIndexerPercentage": 1.199983
+                }
+              }
+            ]
+          },
+          {
+            "name": "Car",
+            "identification": "00000000-0000-4000-8000-000000000003",
+            "availableAmounts": [
+              {
+                "amount": 0,
+                "currencyCode": "BRL",
+                "remuneration": null
+              }
+            ]
+          }
+        ]
+      },
+      "creditData": null,
+      "owner": "Synthetic Account Owner",
+      "number": "000000000",
+      "taxNumber": "000.000.000-00",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "account-bank-unreported-fixture",
+      "itemId": "connection-fixture",
+      "type": "BANK",
+      "subtype": "CHECKING_ACCOUNT",
+      "name": "Synthetic Account Withholding Pots",
+      "marketingName": null,
+      "balance": 50,
+      "currencyCode": "BRL",
+      "bankData": {
+        "transferNumber": "000/0000/00000000-0",
+        "closingBalance": 50,
+        "automaticallyInvestedBalance": 50,
+        "overdraftContractedLimit": null,
+        "overdraftUsedLimit": null,
+        "unarrangedOverdraftAmount": null,
+        "hasReservedBalance": true,
+        "reservedBalances": []
+      },
+      "creditData": null,
+      "owner": "Synthetic Account Owner",
+      "number": "000000000",
+      "taxNumber": "000.000.000-00",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ]
+}

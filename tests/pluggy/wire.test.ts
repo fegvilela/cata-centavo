@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
+import { ACCOUNT, CONSENT_PAGE, INVESTMENT_PAGE, ITEM, parseCategoryPage, TRANSACTION_PAGE } from "../../src/pluggy/wire.ts";
 
 function consentFixture(): unknown {
   return JSON.parse(readFileSync(new URL("../fixtures/consent.json", import.meta.url), "utf8"));
@@ -17,6 +17,42 @@ function investmentBody(id: string, overrides: Record<string, unknown> = {}): un
     type: "CDB",
     ...overrides,
   };
+}
+
+function bankAccountWithPot(pot: Record<string, unknown>): unknown {
+  return {
+    id: "account-1",
+    itemId: "connection-1",
+    type: "BANK",
+    name: "Checking",
+    balance: 10,
+    currencyCode: "BRL",
+    bankData: { hasReservedBalance: true, reservedBalances: [pot] },
+  };
+}
+
+const RESERVED_POT_CASES: readonly { readonly name: string; readonly pot: Record<string, unknown>; readonly accepted: boolean }[] = [
+  {
+    name: "accepts a pot with a remunerated amount",
+    pot: { identification: "pot-1", availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: 1.2 } }] },
+    accepted: true,
+  },
+  {
+    name: "refuses a pot without an identification",
+    pot: { name: "Travel", availableAmounts: [] },
+    accepted: false,
+  },
+  {
+    name: "refuses a negative indexer percentage",
+    pot: { identification: "pot-1", availableAmounts: [{ amount: 1, currencyCode: "BRL", remuneration: { indexer: "CDI", postFixedIndexerPercentage: -1 } }] },
+    accepted: false,
+  },
+];
+
+for (const { name, pot, accepted } of RESERVED_POT_CASES) {
+  test(`the account schema ${name}`, () => {
+    assert.equal(ACCOUNT.safeParse(bankAccountWithPot(pot)).success, accepted);
+  });
 }
 
 test("the category page refuses to be one of several", () => {

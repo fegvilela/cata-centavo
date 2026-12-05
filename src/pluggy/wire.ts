@@ -92,6 +92,31 @@ export const ACCOUNT = z.object({
   marketingName: z.string().nullish(),
   balance: z.number(),
   currencyCode: z.string(),
+  bankData: z
+    .object({
+      hasReservedBalance: z.boolean().nullish(),
+      reservedBalances: z
+        .array(
+          z.object({
+            name: z.string().nullish(),
+            identification: z.string().min(1),
+            availableAmounts: z.array(
+              z.object({
+                amount: z.number(),
+                currencyCode: z.string(),
+                remuneration: z
+                  .object({
+                    indexer: z.string().nullish(),
+                    postFixedIndexerPercentage: z.number().nonnegative().nullish(),
+                  })
+                  .nullish(),
+              }),
+            ),
+          }),
+        )
+        .nullish(),
+    })
+    .nullish(),
   creditData: z
     .object({
       brand: z.string().nullish(),

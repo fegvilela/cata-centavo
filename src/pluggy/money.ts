@@ -64,3 +64,24 @@ export function toCents(value: number): number {
   }
   return result;
 }
+
+/**
+ * A rate given as a fraction, restated as a percent string by moving the
+ * decimal point: `1.199983` becomes `"119.9983"`. Multiplying by 100 would
+ * print `119.99830000000001`.
+ */
+export function toPercent(fraction: number): string {
+  if (!Number.isFinite(fraction)) {
+    throw new RangeError("Rate must be finite");
+  }
+
+  const { coefficient, decimalPlaces } = parseDecimalDigits(fraction);
+  const places = decimalPlaces - 2;
+  if (places <= 0) {
+    return String(coefficient * 10n ** BigInt(-places));
+  }
+
+  // The last digit is the last one String() printed, which is never a trailing zero.
+  const digits = coefficient.toString().padStart(places + 1, "0");
+  return `${digits.slice(0, -places)}.${digits.slice(-places)}`;
+}

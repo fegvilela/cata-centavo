@@ -144,6 +144,7 @@ const TRANSACTION_ACCOUNT: Account = {
   currency: "BRL",
   lastUpdatedAt: NOW,
   credit: null,
+  reserved: null,
 };
 
 type TransactionPageCase = { readonly ids: readonly string[]; readonly next: string | null };
