@@ -5,7 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { collectAccounts } from "../../core/accounts.ts";
-import { ACCOUNT_TYPES, type Account, type CreditDetails } from "../../core/account.ts";
+import { ACCOUNT_TYPES, type Account, type CreditDetails, type ReservedBalances, type ReservedPot } from "../../core/account.ts";
 import { toDecimal } from "../format.ts";
 import type { Source } from "../source.ts";
 import { configurationProblems, finishToolError, textResult, type ToolDeps } from "./result.ts";
@@ -18,7 +18,9 @@ Use this tool when:
 - You need an account map before inspecting one account or filtering financial activity.
 - You need to see which configured connections could not provide account data.
 
-Returns: Per-account figures in different units. A BANK account reports \`balance\`, the money available. A credit card reports \`usedCredit\`, how much of its limit is currently taken — this mixes the cycle in progress with instalments not yet charged, so it is not what the card owes this month and does not match the statement in a banking app. No tool here reports a card's statement amount.`;
+Returns: Per-account figures in different units. A BANK account reports \`balance\`, the money available. A credit card reports \`usedCredit\`, how much of its limit is currently taken — this mixes the cycle in progress with instalments not yet charged, so it is not what the card owes this month and does not match the statement in a banking app. No tool here reports a card's statement amount.
+
+A BANK account may also report \`reserved\`: money set aside in savings pots inside the account, held outside \`balance\`, with each pot's amount and remuneration. \`reserved.unreported\` means the institution says pots exist without listing them; that money may already appear in getInvestments.`;
 
 export const GET_BALANCE_BY_ACCOUNT_DESCRIPTION = `Gets the current figures and details for one account.
 
@@ -26,7 +28,7 @@ Use this tool when:
 - You need one account's numbers and already have its ID from getAccounts.
 - You need that account's credit limit and cycle dates.
 
-Returns: For a BANK account, its balance. For a credit card, \`usedCredit\` — the portion of the limit currently taken, which is not the amount owed for the month. Also the currency, type, credit limit and cycle dates when applicable, and when the connection last supplied data.`;
+Returns: For a BANK account, its balance. For a credit card, \`usedCredit\` — the portion of the limit currently taken, which is not the amount owed for the month. Also the currency, type, credit limit and cycle dates when applicable, and when the connection last supplied data. A BANK account may report \`reserved\`, its savings pots, held outside \`balance\`.`;
 
 /** Registers the account map tool. */
 export function registerGetAccounts(server: McpServer, deps: ToolDeps): void {
@@ -152,6 +154,42 @@ function formatAccount(account: Account): unknown {
     currency: account.currency,
     lastUpdatedAt: account.lastUpdatedAt?.toISOString() ?? null,
     credit: formatCredit(account.credit),
+    reserved: formatReserved(account.reserved),
+  };
+}
+
+function formatReserved(reserved: ReservedBalances | null): unknown {
+  if (reserved === null) return null;
+  if (reserved.status === "unreported") return { unreported: true };
+
+  return {
+    total: singleCurrencyTotal(reserved.pots),
+    pots: [...reserved.pots].sort(byLargestPot).map(formatPot),
+  };
+}
+
+function singleCurrencyTotal(pots: readonly ReservedPot[]): string | null {
+  if (new Set(pots.map((pot) => pot.currency)).size !== 1) {
+    return null;
+  }
+  return toDecimal(pots.reduce((sum, pot) => sum + pot.amountCents, 0));
+}
+
+function byLargestPot(left: ReservedPot, right: ReservedPot): number {
+  return (
+    right.amountCents - left.amountCents ||
+    left.id.localeCompare(right.id) ||
+    left.currency.localeCompare(right.currency)
+  );
+}
+
+function formatPot(pot: ReservedPot): unknown {
+  return {
+    id: pot.id,
+    name: pot.name,
+    balance: toDecimal(pot.amountCents),
+    currency: pot.currency,
+    remuneration: pot.remuneration,
   };
 }
 

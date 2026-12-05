@@ -16,7 +16,7 @@ Use this tool when:
 - You need total money available without mixing it with what cards have taken.
 - You need to know when each connection last supplied its account data.
 
-Returns: \`cash\`, the money available across bank accounts, and \`creditUsed\`, the limit currently taken across cards — never added together, because they are not the same unit. Investment and loan totals when reported, plus the currency, how many accounts were counted, and each source's update time.`;
+Returns: \`cash\`, the money available across bank accounts, and \`creditUsed\`, the limit currently taken across cards — never added together, because they are not the same unit. \`reserved\` when any bank account lists savings pots: the money set aside in them, never included in \`cash\`. Investment and loan totals when reported, plus the currency, how many accounts were counted, and each source's update time.`;
 
 /** Registers the consolidated balance tool. */
 export function registerGetBalance(server: McpServer, deps: ToolDeps): void {
@@ -102,9 +102,17 @@ function formatSummary(summary: Summary, accounts: readonly Account[]): unknown 
     loansField = { loans: toDecimal(summary.loanCents) };
   }
 
+  let reservedField: { reserved: string } | Record<string, never>;
+  if (summary.reservedCents === undefined) {
+    reservedField = {};
+  } else {
+    reservedField = { reserved: toDecimal(summary.reservedCents) };
+  }
+
   return {
     cash: toDecimal(summary.cashCents),
     creditUsed: toDecimal(summary.creditUsedCents),
+    ...reservedField,
     ...investedField,
     ...loansField,
     currency: summary.currency,

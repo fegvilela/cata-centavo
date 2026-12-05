@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { account, threeConnections } from "../../fakes/fake-bank.ts";
+import { account, connection, threeConnections } from "../../fakes/fake-bank.ts";
 import { fakeLogger } from "../../fakes/fake-logger.ts";
 import { fakeSource } from "../../fakes/fake-source.ts";
 import type { Source } from "../../../src/mcp/source.ts";
@@ -188,6 +188,118 @@ describe("MCP account tools", () => {
     assert.ok(bank !== undefined);
     assert.equal(bank.balance, "123.45");
     assert.equal("usedCredit" in bank, false);
+  });
+
+  function reservedSource() {
+    return fakeSource({
+      connections: [connection("conn-1")],
+      accounts: {
+        "conn-1": [
+          account("acc-pots", {
+            amountCents: 80_000,
+            reserved: {
+              status: "reported",
+              pots: [
+                { id: "pot-b", name: null, amountCents: 0, currency: "BRL", remuneration: null },
+                {
+                  id: "pot-c",
+                  name: "Travel",
+                  amountCents: 125_050,
+                  currency: "BRL",
+                  remuneration: { indexer: "CDI", percentOfIndexer: "120" },
+                },
+                { id: "pot-a", name: "Car", amountCents: 0, currency: "BRL", remuneration: null },
+                { id: "pot-d", name: null, amountCents: 400_000, currency: "BRL", remuneration: null },
+              ],
+            },
+          }),
+          account("acc-withheld", { amountCents: 5_000, reserved: { status: "unreported" } }),
+          account("acc-two-currencies", {
+            amountCents: 1_000,
+            reserved: {
+              status: "reported",
+              pots: [
+                { id: "pot-x", name: "Abroad", amountCents: 1_000, currency: "BRL", remuneration: null },
+                { id: "pot-x", name: "Abroad", amountCents: 250, currency: "USD", remuneration: null },
+              ],
+            },
+          }),
+          account("acc-plain"),
+        ],
+      },
+    });
+  }
+
+  type ReservedView = { readonly id: string; readonly reserved?: unknown };
+
+  function reservedOf(result: Parameters<typeof payload>[0], id: string): unknown {
+    const accounts = (payload(result) as { accounts: ReservedView[] }).accounts;
+    const found = accounts.find((candidate) => candidate.id === id);
+    assert.ok(found !== undefined, `no account ${id}`);
+    return found.reserved;
+  }
+
+  it("lists an account's pots largest first, with their total and remuneration", async () => {
+    const result = await handleGetAccounts(deps(reservedSource(), log));
+
+    assert.deepEqual(reservedOf(result, "acc-pots"), {
+      total: "5250.50",
+      pots: [
+        { id: "pot-d", balance: "4000.00", currency: "BRL" },
+        { id: "pot-c", name: "Travel", balance: "1250.50", currency: "BRL", remuneration: { indexer: "CDI", percentOfIndexer: "120" } },
+        { id: "pot-a", name: "Car", balance: "0.00", currency: "BRL" },
+        { id: "pot-b", balance: "0.00", currency: "BRL" },
+      ],
+    });
+  });
+
+  it("states withheld pots instead of reporting zero", async () => {
+    const result = await handleGetAccounts(deps(reservedSource(), log));
+
+    assert.deepEqual(reservedOf(result, "acc-withheld"), { unreported: true });
+  });
+
+  it("lists pots in two currencies without a total", async () => {
+    const result = await handleGetAccounts(deps(reservedSource(), log));
+
+    assert.deepEqual(reservedOf(result, "acc-two-currencies"), {
+      pots: [
+        { id: "pot-x", name: "Abroad", balance: "10.00", currency: "BRL" },
+        { id: "pot-x", name: "Abroad", balance: "2.50", currency: "USD" },
+      ],
+    });
+  });
+
+  it("leaves reserved out of an account without pots", async () => {
+    const result = await handleGetAccounts(deps(reservedSource(), log));
+
+    assert.equal(reservedOf(result, "acc-plain"), undefined);
+  });
+
+  it("carries the pots on a single account lookup", async () => {
+    const result = await handleGetBalanceByAccount(deps(reservedSource(), log), { accountId: "acc-withheld" });
+
+    assert.deepEqual((payload(result) as { reserved?: unknown }).reserved, { unreported: true });
+  });
+
+  it("tells the caller that pots sit outside balance and may surface as investments", () => {
+    const descriptions = new Map<string, string>();
+    const server = {
+      registerTool(name: string, options: { readonly description: string }): void {
+        descriptions.set(name, options.description);
+      },
+    };
+
+    registerGetAccounts(server as never, deps(fakeSource(), log));
+    registerGetBalanceByAccount(server as never, deps(fakeSource(), log));
+    registerGetBalance(server as never, deps(fakeSource(), log));
+
+    for (const [name, description] of descriptions) {
+      assert.match(description, /`reserved`/, name);
+      assert.match(description, /savings pots/, name);
+    }
+    assert.match(descriptions.get("getAccounts") ?? "", /getInvestments/);
+    assert.match(descriptions.get("getBalance") ?? "", /never included in `cash`/);
   });
 
   it("errors when every configured connection is unavailable and no accounts came back", async () => {
