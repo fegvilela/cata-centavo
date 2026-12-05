@@ -7,6 +7,7 @@ External research conducted for this project. Each entry credits the sources it 
 | Date | Topic | Triggered by | Informed |
 |---|---|---|---|
 | 2026-07-30 | [Investment portfolio API](./2026-07-30-investment-portfolio-api.md) | Dedicated investment-tool brainstorming | Investment-tool design under development |
+| 2026-12-05 | [Reserved balances](./2026-12-05-reserved-balances-probe.md) | Savings pots missing from `getBalance` | [Reserved balances design](../plans/2026-12-05-reserved-balances-design.md) |
 
 ## Adding a session
 
